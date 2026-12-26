@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Бинго 2027</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800&display=swap">
+<style>
+:root{--red:#d92d43;--deep:#a81a30;--card:#fffaf2;--ink:#2a1418;--off:#d5d2d0;--offink:#6b6666;--blue:#1d3fd1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--red);color:var(--ink);font:500 16px/1.4 Rubik,system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #ffd84d;outline-offset:2px}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;--w:min(100vw - 24px,max(300px,100vh - 92px),900px)}
+header,#note{width:var(--w)}
+header{display:flex;align-items:center;gap:12px;color:#fff;padding-bottom:8px}
+h1{font-size:clamp(24px,5vw,38px);font-weight:800;line-height:1.05;margin:0}
+#stat{margin-left:auto;font-size:15px;text-align:right}
+#edit,#save,#cancel{min-height:44px;border:0;border-radius:10px;padding:0 16px;background:var(--deep);color:#fff}
+#board{position:relative;width:var(--w);height:var(--w);display:grid;grid-template:repeat(5,minmax(0,1fr))/repeat(5,minmax(0,1fr));gap:1.2%}
+.c{position:relative;overflow:hidden;border:0;border-radius:9%;background:var(--card);padding:5%;display:grid;place-items:center;text-align:center;line-height:1.15;transition:background .2s;touch-action:manipulation}
+.c b{font-weight:500;max-width:100%;hyphens:auto;overflow-wrap:break-word}
+.c.empty{background:#ffffff40;color:#fff}
+@media(hover:hover){.c:hover{box-shadow:inset 0 0 0 3px #ffd84d}}
+.c.done{background:var(--off);color:var(--offink)}
+.c.done b{text-decoration:line-through;text-decoration-thickness:.12em}
+.c i{position:absolute;font-style:normal;line-height:1;pointer-events:none;display:none;translate:-50% -50%}
+.c.done i{display:block;animation:pop .35s backwards cubic-bezier(.3,1.6,.6,1)}
+@keyframes pop{from{scale:0}}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#lines line{stroke:var(--blue);stroke-width:1.7;stroke-linecap:round;stroke-dasharray:1;animation:draw .6s ease-out backwards}
+@keyframes draw{from{stroke-dashoffset:1}}
+#note{color:#fff;margin:8px 0 0;font-size:15px}
+#note:empty{display:none}
+dialog{border:0;border-radius:16px;padding:20px;width:min(560px,100vw - 24px);max-height:calc(100vh - 16px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#3b0610b0}
+dialog h2{margin:0 0 6px;font-size:22px;line-height:1.1}
+dialog p{margin:0 0 10px;font-size:15px}
+textarea{display:block;width:100%;height:min(380px,48vh);font:500 16px/1.5 Rubik,system-ui,sans-serif;padding:10px;border:2px solid #cbb9b0;border-radius:10px;background:#fff;color:var(--ink);resize:vertical}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px}
+#count{margin-right:auto;font-size:15px}
+#cancel{background:#eadfd6;color:var(--ink)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Бинго 2027</h1><div id="stat" aria-live="polite"></div><button id="edit">Цели</button></header>
+<div id="board"></div>
+<p id="note" role="status"></p>
+</main>
+<dialog id="dlg" aria-labelledby="dt">
+<h2 id="dt">Мои цели</h2>
+<p>Одна цель на строку, всего 25. Строка с ✓ в начале отмечена выполненной. Чтобы перенести бинго на другое устройство, скопируй этот текст и вставь его там.</p>
+<textarea id="txt" aria-label="Список целей" spellcheck="false"></textarea>
+<div class="row"><span id="count"></span><button id="cancel">Отмена</button><button id="save">Сохранить</button></div>
+</dialog>
+<script>
+{
+const KEY='bingo-2027',$=i=>document.getElementById(i),board=$('board'),dlg=$('dlg'),txt=$('txt');
+const blank=()=>Array.from({length:25},()=>({t:'',d:false}));
+let cells=blank(),shown=new Set();
+
+const load=()=>{
+  try{
+    const a=JSON.parse(localStorage.getItem(KEY));
+    cells=blank();
+    if(Array.isArray(a))a.slice(0,25).forEach((x,i)=>{const t=String(x?.t||'');cells[i]={t,d:!!(t&&x.d)}});
+  }catch{warn()}
+};
+const warn=()=>{$('note').textContent='Браузер не разрешает сохранять данные на этой странице: отметки пропадут после обновления.'};
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(cells));$('note').textContent=''}catch{warn()}};
+
+// 12 линий: 5 строк, 5 столбцов, 2 диагонали
+const N=[0,1,2,3,4];
+const LINES=[...N.map(r=>N.map(c=>r*5+c)),...N.map(c=>N.map(r=>r*5+c)),N.map(i=>i*6),N.map(i=>4+i*4)];
+
+const spots=[[16,17,24],[50,12,17],[84,18,22],[12,52,17],[89,50,18],[18,85,20],[51,88,24],[84,84,19],[35,34,13],[67,66,14]];
+N.forEach(r=>N.forEach(c=>{
+  const i=r*5+c,b=document.createElement('button');
+  b.className='c';b.append(document.createElement('b'));
+  spots.forEach(([x,y,s],k)=>{
+    const e=document.createElement('i');e.textContent='⭐';e.setAttribute('aria-hidden','true');
+    const fx=i%2?100-x:x,fy=i%3?y:100-y;
+    e.style.cssText=`left:${fx}%;top:${fy}%;font-size:calc(var(--w)*${s/100*.19});rotate:${(k*47+i*31)%60-30}deg;animation-delay:${k*30}ms`;
+    b.append(e);
+  });
+  b.onclick=()=>{
+    if(!cells[i].t)return openEdit(i);
+    load();                       // подхватить изменения из другой вкладки
+    if(!cells[i].t)return draw();
+    cells[i].d=!cells[i].d;store();draw();
+  };
+  board.append(b);
+}));
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+svg.id='lines';svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');board.append(svg);
+
+const btns=[...board.querySelectorAll('.c')];
+const fit=()=>{
+  const w=btns[0].clientWidth;
+  btns.forEach(b=>{
+    const s=b.firstChild;let f=Math.min(24,w*.17);
+    s.style.fontSize=f+'px';
+    while(f>7&&(s.offsetHeight>w*.88||s.scrollWidth>s.clientWidth+1&&s.scrollWidth>w*.9)){f-=.5;s.style.fontSize=f+'px'}
+  });
+};
+const mid=k=>{const g=1.2,c=(100-4*g)/5;return k*(c+g)+c/2};
+const draw=()=>{
+  cells.forEach((x,i)=>{
+    const b=btns[i];
+    b.firstChild.textContent=x.t||'+';
+    b.classList.toggle('done',x.d);b.classList.toggle('empty',!x.t);
+    if(x.t){b.setAttribute('aria-pressed',x.d);b.removeAttribute('aria-label')}
+    else{b.removeAttribute('aria-pressed');b.setAttribute('aria-label','Добавить цель')}
+  });
+  const won=new Set(LINES.map((l,k)=>l.every(i=>cells[i].d)?k:-1).filter(k=>k>=0));
+  shown.forEach(k=>{if(!won.has(k))svg.querySelector(`[data-k="${k}"]`).remove()});
+  won.forEach(k=>{
+    if(shown.has(k))return;
+    const a=LINES[k][0],z=LINES[k][4],l=document.createElementNS(svg.namespaceURI,'line');
+    let p=[mid(a%5),mid(a/5|0),mid(z%5),mid(z/5|0)];
+    const dx=Math.sign(p[2]-p[0])*7,dy=Math.sign(p[3]-p[1])*7;
+    p=[p[0]-dx,p[1]-dy,p[2]+dx,p[3]+dy];
+    ['x1','y1','x2','y2'].forEach((n,j)=>l.setAttribute(n,p[j]));
+    l.setAttribute('pathLength',1);l.dataset.k=k;svg.append(l);
+  });
+  shown=won;
+  const d=cells.filter(x=>x.d).length;
+  $('stat').textContent=`${d} из 25`+(won.size?`, бинго: ${won.size}`:'');
+  fit();
+};
+
+const parse=()=>{
+  const a=txt.value.split('\n').map(s=>s.trim());
+  while(a.length&&!a[a.length-1])a.pop();
+  return a;
+};
+const count=()=>{
+  const n=parse().length;
+  $('count').textContent=n>25?`${n} строк, лишних: ${n-25}`:`${n} из 25`;
+  $('save').disabled=n>25;$('save').style.opacity=n>25?.5:1;
+};
+const openEdit=i=>{
+  load();
+  txt.value=cells.map(x=>(x.d?'✓ ':'')+x.t).join('\n').trimEnd();
+  if(i>=0){
+    const n=txt.value?txt.value.split('\n').length:0;
+    if(n<=i)txt.value+='\n'.repeat(n?i-n+1:i);
+  }
+  count();dlg.showModal();txt.focus();
+  const at=i>=0?txt.value.split('\n').slice(0,i).join('\n').length+(i?1:0):0;
+  txt.setSelectionRange(at,at);
+};
+$('edit').onclick=()=>openEdit(-1);
+$('cancel').onclick=()=>dlg.close();
+txt.oninput=count;
+$('save').onclick=()=>{
+  const a=parse();
+  cells=blank().map((x,i)=>{const s=a[i]||'',t=s.replace(/^✓\s*/,'');return{t,d:!!t&&s.startsWith('✓')}});
+  store();draw();dlg.close();
+};
+addEventListener('storage',e=>{if(e.key===KEY||e.key===null){load();draw()}});
+load();draw();
+const ro=new ResizeObserver(fit);ro.observe(board);
+document.fonts?.ready.then(fit);
+}
+</script>
+</body>
+</html>
